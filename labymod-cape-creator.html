@@ -66,7 +66,7 @@ with the help of Claude, ChatGPT & Human effort (@xsyanic ofc)
 			<label for="fixBottomPart">Fix bottom part</label>
 		</div>
 		<div id="saveImage" class="panel p-save">
-			<button>Download cape</button>
+			<button id="saveButton" disabled title="Upload an image first">Download cape</button>
 			<a id="link"></a>
 		</div>
 	</div>
@@ -226,6 +226,7 @@ $('#backgroundColor').on('input change', function(){
 // Save image
 const saveImage = document.getElementById('saveImage');
 saveImage.addEventListener('click', function() {
+	if(!uploaded) return; // nothing to export yet
 	render(false);
 
 	var link = document.getElementById('link');
@@ -440,11 +441,12 @@ function uploadImage(e){
 
 function uploadedImageChanged(uploadedImage){
 	uploaded = true;
+	document.getElementById('saveButton').disabled = false;
 
 	// Scale by the 22-pixel width so extra rows below a 22x17 cape
 	// retain their original pixel size instead of being compressed.
 	imageSize = canvas.width / uploadedImage.width;
-
+	
 	imagePosX = (uploadedImage.width * imageSize) / 2;
 	imagePosY = (uploadedImage.height * imageSize) / 2;
 
