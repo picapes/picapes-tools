@@ -34,7 +34,7 @@ with the help of Claude, ChatGPT & Human effort (@xsyanic ofc)
 			<label for="smoothScaling">Smooth scaling</label>
 		</div>
 		<div class="panel p-mirror">
-			<input type="checkbox" id="mirrorEdges" name="mirrorEdges">
+			<input type="checkbox" id="mirrorEdges" name="mirrorEdges" checked>
 			<label for="mirrorEdges">Mirror edges (fill empty spots)</label>
 		</div>
 		<div class="panel p-fliph">
@@ -114,8 +114,8 @@ var mouseDragY = 0;
 var imageSize = 1;
 var backgroundColor = "#1873AC";
 var backgroundVisible = true;
-var mirrorEdges = false;
-var fixBottomPart = true; // on by default (checkbox is `checked` in the markup)
+var mirrorEdges = true;
+var fixBottomPart = true;
 var flipHorizontal = false;
 var flipVertical = false;
 
