@@ -1,0 +1,399 @@
+<!--
+Extended version of original https://web.archive.org/web/20250324231825/https://api.labymod.net/capes/capecreator/
+with the help of Claude, ChatGPT & Human effort (@xsyanic ofc)
+-->
+
+<div class="center">
+    <table style="width:100%">
+        <tr>
+            <td>
+				<canvas id="canvas" width="352" height="272" style="border:2px solid #000000; background:url('https://picapes.syanic.org/assets/cape-template.png') no-repeat center / 100% 100%;"></canvas>
+			</td>
+            <td>
+                <div id="skin_container"></div>
+            </td>
+        </tr>
+    </table>
+</div>
+
+
+<div>
+	<div class="panel">
+		<input type="file" id="imageLoader" name="imageLoader"/>
+	</div>
+	<div class="panel">
+		<input type="color" id="backgroundColor" name="backgroundColor" value="#1873AC">
+		<label for="backgroundColor">Background color</label>
+	</div>
+
+	<div class="panel">
+		<input type="checkbox" id="smoothScaling" onchange="toggleSmoothScaling(this)" name="smoothScaling">
+		<label for="smoothScaling">Smooth scaling</label>
+	</div>
+
+	<div class="panel">
+		<input type="checkbox" id="mirrorEdges" name="mirrorEdges">
+		<label for="mirrorEdges">Mirror edges (fill empty spots)</label>
+	</div>
+	<div class="panel">
+		<input type="checkbox" id="fixBottomPart" name="fixBottomPart">
+		<label for="fixBottomPart">Fix bottom part</label>
+	</div>
+
+	<div class="panel">
+		<input type="checkbox" id="flipHorizontal" name="flipHorizontal">
+		<label for="flipHorizontal">Flip horizontally</label>
+	</div>
+
+	<div class="panel">
+		<input type="checkbox" id="flipVertical" name="flipVertical">
+		<label for="flipVertical">Flip vertically</label>
+	</div>
+
+	<div class="panel">
+		<input type="checkbox" id="backgroundTransparency" onchange="changeBackgroundTransparency(this)" name="backgroundTransparency" checked>
+		<label for="backgroundTransparency">Background visible</label>
+	</div>
+
+	<div id="saveImage" class="panel">
+		<button>Download cape</button>
+		<a id="link"></a>
+	</div>
+</div>
+
+<div id="grab_skin">
+	<div>
+		<a id="skin_result"></a>
+		<input type="text" id="username" placeholder="Username"/>
+		<button id="loadSkinButton">Load skin</button>
+	</div>
+	<div class="right_row" hidden>
+	    <!-- hidden to avoid people uploading slop, if you're seeing this comment, please don't send us slop from random backgrounds -->
+		<button id="randomBackgroundButton">Random background</button>
+	</div>
+</div>
+
+<!------ JavaScript -------->
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+<script type="module">
+import * as skinview3d from "https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/+esm";
+
+var canvas = document.getElementById("canvas");
+var context = canvas.getContext("2d");
+
+context.imageSmoothingEnabled  = false;
+
+// Register image loader
+var uploadedImage;
+var uploaded = false;
+var imageLoader = document.getElementById('imageLoader');
+imageLoader.addEventListener('change', uploadImage, false);
+
+// Note: the cape template is shown as the canvas' CSS background (see <canvas> tag),
+// not drawn onto the canvas, so the canvas never becomes tainted and toDataURL() works.
+
+// Move vars
+var imagePosX = 0;
+var imagePosY = 0;
+
+var mouseDragX = 0;
+var mouseDragY = 0;
+
+var imageSize = 1;
+var backgroundColor = "#1873AC";
+var backgroundVisible = true;
+var mirrorEdges = false;
+var fixBottomPart = false;
+var flipHorizontal = false;
+var flipVertical = false;
+
+var dragging = false;
+var canvasElement = $("#canvas");
+
+// Mouse listener
+canvasElement.mousedown(function(event){
+	mouseDragX = event.pageX - imagePosX;
+	mouseDragY = event.pageY - imagePosY;
+
+	dragging = true;
+});
+canvasElement.mouseup(function(){
+	dragging = false;
+});
+canvasElement.mouseout(function(){
+	dragging = false;
+});
+canvasElement.bind('mousewheel', function(event) {
+	var up = event.originalEvent.wheelDelta >= 0;
+	imageSize += up ? 0.02 : -0.02;
+	if(imageSize < 0.01)
+		imageSize = 0.01;
+
+	render();
+});
+canvasElement.mousemove(function(event){
+	if(dragging) {
+		imagePosX = event.pageX - mouseDragX;
+		imagePosY = event.pageY - mouseDragY;
+
+		render();
+	}
+});
+
+window.toggleSmoothScaling = function(checkBox) {
+	context.imageSmoothingEnabled = checkBox.checked;
+	render();
+}
+
+window.changeBackgroundTransparency = function(checkBox) {
+	backgroundVisible = checkBox.checked;
+	render();
+}
+
+// Mirror / flip option listeners
+$('#mirrorEdges').change(function(){
+	mirrorEdges = this.checked;
+	render();
+});
+$('#fixBottomPart').change(function(){
+	fixBottomPart = this.checked;
+	render();
+});
+$('#flipHorizontal').change(function(){
+	flipHorizontal = this.checked;
+	render();
+});
+$('#flipVertical').change(function(){
+	flipVertical = this.checked;
+	render();
+});
+
+// Color picker listener
+$('#backgroundColor').change(function(){
+	var color = $(this).val();
+	backgroundColor = color;
+
+	render();
+});
+
+// Save image
+const saveImage = document.getElementById('saveImage');
+saveImage.addEventListener('click', function() {
+	render(false);
+
+	var link = document.getElementById('link');
+	var href = canvas.toDataURL("image/png").replace("image/png", "image/octet-stream");
+	link.setAttribute('download', "cape.png");
+	link.setAttribute('href', href);
+	link.click();
+
+	render(true);
+});
+
+// Skinviewer
+let skinViewer = new skinview3d.SkinViewer({
+	width: 500,
+	height: 500,
+	skin: "https://minotar.net/skin/xsyanic"
+});
+document.getElementById("skin_container").appendChild(skinViewer.canvas);
+skinViewer.camera.position.z *= -1; //player face back
+
+// Orbit controls are built in (skinViewer.controls)
+skinViewer.animation = new skinview3d.WalkingAnimation();
+skinViewer.animation.speed = 0.3;
+
+// Random background from picsum (follows redirects to the image CDN)
+$("#randomBackgroundButton").on('click', function() {
+	var button = $(this);
+	button.prop('disabled', true).text('Loading...');
+
+	var image = new Image();
+	image.crossOrigin = 'anonymous'; // keeps the canvas untainted so toDataURL() keeps working
+	image.onload = function() {
+		uploadedImage = image;
+		uploadedImageChanged(uploadedImage);
+		button.prop('disabled', false).text('Random background');
+	};
+	image.onerror = function() {
+		button.prop('disabled', false).text('Failed, try again');
+	};
+	image.src = 'https://picsum.photos/352/272?random=' + Date.now();
+});
+
+// Load skin from minotar
+function loadSkin(username) {
+	username = username.trim();
+	if(!username) {
+		$("#skin_result").text("Please enter a username");
+		return;
+	}
+
+	$("#skin_result").text("Loading...");
+
+	skinViewer.loadSkin("https://minotar.net/skin/" + encodeURIComponent(username))
+		.then(function() {
+			$("#skin_result").text("OK");
+		})
+		.catch(function() {
+			$("#skin_result").text("Skin not found");
+		});
+}
+
+$("#loadSkinButton").on('click', function() {
+	loadSkin($("#username").val());
+});
+
+$("#username").on('keypress', function(e) {
+	if(e.which == 13) {
+		$("#loadSkinButton").click();
+	}
+});
+
+setInterval(function() {
+	render(false);
+	skinViewer.loadCape(canvas.toDataURL("image/png"));
+	render(true);
+}, 500);
+
+// Render canvas
+function render(transparent=true) {
+	context.clearRect(0, 0, canvas.width, canvas.height);
+
+	if(uploaded) {
+		var imageWidth = uploadedImage.width * imageSize;
+		var imageHeight = uploadedImage.height * imageSize;
+
+		if(transparent)
+			context.globalAlpha = 0.7;
+		else
+			context.globalAlpha = 1;
+
+		// Background color
+		if(backgroundVisible) {
+			context.fillStyle = backgroundColor;
+			context.fillRect(0, 0, canvas.width, canvas.height);
+		}
+
+		// Draw the uploaded overlay separately so transparent pixels remain
+		// detectable when deciding whether the real underside texture exists.
+		var overlayCanvas = document.createElement('canvas');
+		overlayCanvas.width = canvas.width;
+		var overlayContext = overlayCanvas.getContext('2d');
+
+		var left = imagePosX - imageWidth / 2;
+		var top = imagePosY - imageHeight / 2;
+		// Preserve any uploaded rows below the standard 22x17 cape.
+		overlayCanvas.height = Math.max(canvas.height, Math.ceil(top + imageHeight));
+		overlayContext.imageSmoothingEnabled = context.imageSmoothingEnabled;
+		var minI = 0, maxI = 0, minJ = 0, maxJ = 0;
+		if(mirrorEdges && imageWidth >= 4 && imageHeight >= 4) {
+			minI = Math.floor((0 - left) / imageWidth);
+			maxI = Math.floor((canvas.width - left) / imageWidth);
+			minJ = Math.floor((0 - top) / imageHeight);
+			maxJ = Math.floor((canvas.height - top) / imageHeight);
+			if((maxI - minI + 1) * (maxJ - minJ + 1) > 2500) minI = maxI = minJ = maxJ = 0;
+		}
+		for(var i = minI; i <= maxI; i++) {
+			for(var j = minJ; j <= maxJ; j++) {
+				var flipX = flipHorizontal !== (Math.abs(i) % 2 == 1);
+				var flipY = flipVertical !== (Math.abs(j) % 2 == 1);
+				drawImageTile(overlayContext, uploadedImage, left + i * imageWidth, top + j * imageHeight, imageWidth, imageHeight, flipX, flipY);
+			}
+		}
+		context.drawImage(overlayCanvas, 0, 0);
+
+		// Copy the actual strip below the front panel into the bottom-face slot.
+		// Transparent/empty pixels use a mirrored copy of the front strip.
+		if(fixBottomPart) {
+			var unitX = canvas.width / 22;
+			var unitY = canvas.height / 17;
+			var sourceX = Math.round(unitX);
+			// Extra bottom texture starts after the standard 17-row canvas.
+			var sourceY = canvas.height;
+			var frontY = Math.round(15 * unitY);
+			var stripWidth = Math.round(10 * unitX);
+			var stripHeight = Math.round(unitY);
+			var destX = Math.round(11 * unitX);
+			var sourcePixels = overlayContext.getImageData(sourceX, sourceY, stripWidth, stripHeight);
+			var frontPixels = overlayContext.getImageData(sourceX, frontY, stripWidth, stripHeight);
+			var bottomCanvas = document.createElement('canvas');
+			bottomCanvas.width = stripWidth;
+			bottomCanvas.height = stripHeight;
+			var bottomContext = bottomCanvas.getContext('2d');
+			var bottomPixels = bottomContext.createImageData(stripWidth, stripHeight);
+			var hasExtraRow = overlayCanvas.height >= sourceY + stripHeight;
+			var extraArea = hasExtraRow
+				? overlayContext.getImageData(sourceX, sourceY, stripWidth, stripHeight)
+				: null;
+			for(var y = 0; y < stripHeight; y++) {
+				for(var x = 0; x < stripWidth; x++) {
+					var sourceIndex = (y * stripWidth + x) * 4;
+					// Use the first actual 10x1 strip below the standard cape at
+					// native pixel scale. Never squash multiple rows into one.
+					var hasExtraPixel = extraArea && extraArea.data[sourceIndex + 3] > 0;
+					var fromIndex = (y * stripWidth + (stripWidth - 1 - x)) * 4;
+					var pixelData = hasExtraPixel ? extraArea.data : frontPixels.data;
+					var pixelIndex = hasExtraPixel ? sourceIndex : fromIndex;
+					// Vertically flip the bottom face while writing it out.
+					var destIndex = ((stripHeight - 1 - y) * stripWidth + x) * 4;
+					bottomPixels.data[destIndex] = pixelData[pixelIndex];
+					bottomPixels.data[destIndex + 1] = pixelData[pixelIndex + 1];
+					bottomPixels.data[destIndex + 2] = pixelData[pixelIndex + 2];
+					bottomPixels.data[destIndex + 3] = pixelData[pixelIndex + 3];
+				}
+			}
+			bottomContext.putImageData(bottomPixels, 0, 0);
+			context.drawImage(bottomCanvas, destX, 0);
+		}
+
+		context.globalAlpha = 1;
+	}
+}
+
+function drawImageTile(targetContext, image, x, y, width, height, flipX, flipY) {
+	targetContext.save();
+	targetContext.translate(x + (flipX ? width : 0), y + (flipY ? height : 0));
+	targetContext.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+	targetContext.drawImage(image, 0, 0, width, height);
+	targetContext.restore();
+}
+
+// Handle image upload
+function uploadImage(e){
+	var reader = new FileReader();
+	reader.onload = function(event){
+		uploadedImage = new Image();
+		uploadedImage.origin = 'anonymous';
+		uploadedImage.onload = function(){
+			uploadedImageChanged(uploadedImage);
+		}
+		uploadedImage.src = event.target.result;
+	}
+	reader.readAsDataURL(e.target.files[0]);
+}
+
+function uploadedImageChanged(uploadedImage){
+	uploaded = true;
+
+	// Scale by the 22-pixel width so extra rows below a 22x17 cape
+	// retain their original pixel size instead of being compressed.
+	imageSize = canvas.width / uploadedImage.width;
+
+	imagePosX = (uploadedImage.width * imageSize) / 2;
+	imagePosY = (uploadedImage.height * imageSize) / 2;
+
+	render();
+}
+</script>
+
+<style>
+body { background-color: #222222; }
+.center { position: absolute; margin: auto; top: 0; right: 0; bottom: 0; left: 0; width: 555px; height: 500px; border-radius: 3px; }
+p, label { font: 1rem 'Fira Sans', sans-serif; color: white; }
+.panel { width: fit-content; }
+input, #saveImage { color: white; margin: .4rem; }
+#grab_skin { position: absolute; top: 8px; right: 16px; font-size: 18px; color: white; }
+#username { color: black; }
+.right_row { margin-top: .4rem; text-align: right; }
+</style>
