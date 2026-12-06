@@ -3,11 +3,13 @@ Extended version of original https://web.archive.org/web/20250324231825/https://
 with the help of Claude, ChatGPT & Human effort (@xsyanic ofc)
 -->
 
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <div class="center">
     <table style="width:100%">
         <tr>
             <td>
 				<canvas id="canvas" width="352" height="272" style="border:2px solid #000000; background:url('https://picapes.syanic.org/assets/cape-template.png') no-repeat center / 100% 100%;"></canvas>
+				<p class="hint">Drag to move &middot; pinch or scroll to zoom</p>
 			</td>
             <td>
                 <div id="skin_container"></div>
@@ -17,54 +19,64 @@ with the help of Claude, ChatGPT & Human effort (@xsyanic ofc)
 </div>
 
 
-<div>
-	<div class="panel">
-		<input type="file" id="imageLoader" name="imageLoader"/>
-	</div>
-	<div class="panel">
-		<input type="color" id="backgroundColor" name="backgroundColor" value="#1873AC">
-		<label for="backgroundColor">Background color</label>
-	</div>
-
-	<div class="panel">
-		<input type="checkbox" id="smoothScaling" onchange="toggleSmoothScaling(this)" name="smoothScaling">
-		<label for="smoothScaling">Smooth scaling</label>
+<div class="controls">
+	<div class="group g-file">
+		<div class="group-title">Choose image</div>
+		<div class="panel p-file">
+			<input type="file" id="imageLoader" name="imageLoader" accept="image/*"/>
+		</div>
 	</div>
 
-	<div class="panel">
-		<input type="checkbox" id="mirrorEdges" name="mirrorEdges">
-		<label for="mirrorEdges">Mirror edges (fill empty spots)</label>
-	</div>
-	<div class="panel">
-		<input type="checkbox" id="fixBottomPart" name="fixBottomPart">
-		<label for="fixBottomPart">Fix bottom part</label>
-	</div>
-
-	<div class="panel">
-		<input type="checkbox" id="flipHorizontal" name="flipHorizontal">
-		<label for="flipHorizontal">Flip horizontally</label>
-	</div>
-
-	<div class="panel">
-		<input type="checkbox" id="flipVertical" name="flipVertical">
-		<label for="flipVertical">Flip vertically</label>
-	</div>
-
-	<div class="panel">
-		<input type="checkbox" id="backgroundTransparency" onchange="changeBackgroundTransparency(this)" name="backgroundTransparency" checked>
-		<label for="backgroundTransparency">Background visible</label>
+	<div class="group g-image">
+		<div class="group-title">Image</div>
+		<div class="panel p-smooth">
+			<input type="checkbox" id="smoothScaling" onchange="toggleSmoothScaling(this)" name="smoothScaling">
+			<label for="smoothScaling">Smooth scaling</label>
+		</div>
+		<div class="panel p-mirror">
+			<input type="checkbox" id="mirrorEdges" name="mirrorEdges">
+			<label for="mirrorEdges">Mirror edges (fill empty spots)</label>
+		</div>
+		<div class="panel p-fliph">
+			<input type="checkbox" id="flipHorizontal" name="flipHorizontal">
+			<label for="flipHorizontal">Flip horizontally</label>
+		</div>
+		<div class="panel p-flipv">
+			<input type="checkbox" id="flipVertical" name="flipVertical">
+			<label for="flipVertical">Flip vertically</label>
+		</div>
 	</div>
 
-	<div id="saveImage" class="panel">
-		<button>Download cape</button>
-		<a id="link"></a>
+	<div class="group g-bg">
+		<div class="group-title">Background</div>
+		<div class="panel p-color">
+			<input type="color" id="backgroundColor" name="backgroundColor" value="#1873AC">
+			<label for="backgroundColor">Background color</label>
+		</div>
+		<div class="panel p-bg">
+			<input type="checkbox" id="backgroundTransparency" onchange="changeBackgroundTransparency(this)" name="backgroundTransparency" checked>
+			<label for="backgroundTransparency">Background visible</label>
+		</div>
+	</div>
+
+	<div class="group g-cape">
+		<div class="group-title">Cape</div>
+		<div class="panel p-fix">
+			<input type="checkbox" id="fixBottomPart" name="fixBottomPart" checked>
+			<label for="fixBottomPart">Fix bottom part</label>
+		</div>
+		<div id="saveImage" class="panel p-save">
+			<button>Download cape</button>
+			<a id="link"></a>
+		</div>
 	</div>
 </div>
 
 <div id="grab_skin">
-	<div>
+	<div class="group-title">Preview a skin</div>
+	<div class="skin-row">
 		<a id="skin_result"></a>
-		<input type="text" id="username" placeholder="Username"/>
+		<input type="text" id="username" placeholder="Username" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"/>
 		<button id="loadSkinButton">Load skin</button>
 	</div>
 	<div class="right_row" hidden>
@@ -103,42 +115,79 @@ var imageSize = 1;
 var backgroundColor = "#1873AC";
 var backgroundVisible = true;
 var mirrorEdges = false;
-var fixBottomPart = false;
+var fixBottomPart = true; // on by default (checkbox is `checked` in the markup)
 var flipHorizontal = false;
 var flipVertical = false;
 
-var dragging = false;
-var canvasElement = $("#canvas");
+// ---- Pointer input (mouse, touch, pen) ----
+// The canvas can be scaled with CSS on mobile, so convert screen coords to canvas coords.
+var pointers = new Map();
+var lastPinchDist = 0;
 
-// Mouse listener
-canvasElement.mousedown(function(event){
-	mouseDragX = event.pageX - imagePosX;
-	mouseDragY = event.pageY - imagePosY;
+function toCanvas(e) {
+	var rect = canvas.getBoundingClientRect();
+	return {
+		x: (e.clientX - rect.left - canvas.clientLeft) * canvas.width / canvas.clientWidth,
+		y: (e.clientY - rect.top - canvas.clientTop) * canvas.height / canvas.clientHeight
+	};
+}
 
-	dragging = true;
-});
-canvasElement.mouseup(function(){
-	dragging = false;
-});
-canvasElement.mouseout(function(){
-	dragging = false;
-});
-canvasElement.bind('mousewheel', function(event) {
-	var up = event.originalEvent.wheelDelta >= 0;
-	imageSize += up ? 0.02 : -0.02;
-	if(imageSize < 0.01)
-		imageSize = 0.01;
+function pinchDistance() {
+	var pts = Array.from(pointers.values());
+	return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
 
-	render();
-});
-canvasElement.mousemove(function(event){
-	if(dragging) {
-		imagePosX = event.pageX - mouseDragX;
-		imagePosY = event.pageY - mouseDragY;
+function anchorDrag() {
+	var p = Array.from(pointers.values())[0];
+	if(!p) return;
+	mouseDragX = p.x - imagePosX;
+	mouseDragY = p.y - imagePosY;
+}
 
+function zoomBy(factor) {
+	imageSize *= factor;
+	if(imageSize < 0.01) imageSize = 0.01;
+}
+
+canvas.addEventListener('pointerdown', function(e) {
+	canvas.setPointerCapture(e.pointerId);
+	pointers.set(e.pointerId, toCanvas(e));
+	if(pointers.size === 2) lastPinchDist = pinchDistance();
+	else anchorDrag();
+	e.preventDefault();
+});
+
+canvas.addEventListener('pointermove', function(e) {
+	if(!pointers.has(e.pointerId)) return;
+	pointers.set(e.pointerId, toCanvas(e));
+
+	if(pointers.size === 1) {
+		var p = pointers.get(e.pointerId);
+		imagePosX = p.x - mouseDragX;
+		imagePosY = p.y - mouseDragY;
+		render();
+	} else if(pointers.size === 2) {
+		var d = pinchDistance();
+		if(lastPinchDist > 0) zoomBy(d / lastPinchDist);
+		lastPinchDist = d;
 		render();
 	}
 });
+
+function endPointer(e) {
+	if(!pointers.has(e.pointerId)) return;
+	pointers.delete(e.pointerId);
+	lastPinchDist = 0;
+	anchorDrag(); // avoid a jump when going from two fingers back to one
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+canvas.addEventListener('wheel', function(e) {
+	e.preventDefault();
+	zoomBy(e.deltaY < 0 ? 1.02 : 1 / 1.02);
+	render();
+}, { passive: false });
 
 window.toggleSmoothScaling = function(checkBox) {
 	context.imageSmoothingEnabled = checkBox.checked;
@@ -169,10 +218,8 @@ $('#flipVertical').change(function(){
 });
 
 // Color picker listener
-$('#backgroundColor').change(function(){
-	var color = $(this).val();
-	backgroundColor = color;
-
+$('#backgroundColor').on('input change', function(){
+	backgroundColor = $(this).val();
 	render();
 });
 
@@ -190,14 +237,30 @@ saveImage.addEventListener('click', function() {
 	render(true);
 });
 
-// Skinviewer
+// Skinviewer: fixed 500x500 on desktop (original), fits its container on mobile
+var skinContainer = document.getElementById("skin_container");
+var mobileQuery = window.matchMedia('(max-width: 600px)');
+function skinSize() {
+	if(!mobileQuery.matches) return 500;
+	return Math.max(200, Math.min(500, skinContainer.clientWidth || 500));
+}
 let skinViewer = new skinview3d.SkinViewer({
-	width: 500,
-	height: 500,
+	width: skinSize(),
+	height: skinSize(),
 	skin: "https://minotar.net/skin/xsyanic"
 });
-document.getElementById("skin_container").appendChild(skinViewer.canvas);
+skinContainer.appendChild(skinViewer.canvas);
 skinViewer.camera.position.z *= -1; //player face back
+
+// Let the 3D viewer be dragged to rotate without scrolling the page
+skinViewer.canvas.style.touchAction = "none";
+
+function resizeSkinViewer() {
+	var s = skinSize();
+	skinViewer.setSize(s, s);
+}
+if(window.ResizeObserver) new ResizeObserver(resizeSkinViewer).observe(skinContainer);
+mobileQuery.addEventListener('change', resizeSkinViewer);
 
 // Orbit controls are built in (skinViewer.controls)
 skinViewer.animation = new skinview3d.WalkingAnimation();
@@ -361,6 +424,8 @@ function drawImageTile(targetContext, image, x, y, width, height, flipX, flipY) 
 
 // Handle image upload
 function uploadImage(e){
+	var file = e.target.files[0];
+	if(!file) return;
 	var reader = new FileReader();
 	reader.onload = function(event){
 		uploadedImage = new Image();
@@ -370,7 +435,7 @@ function uploadImage(e){
 		}
 		uploadedImage.src = event.target.result;
 	}
-	reader.readAsDataURL(e.target.files[0]);
+	reader.readAsDataURL(file);
 }
 
 function uploadedImageChanged(uploadedImage){
@@ -388,6 +453,9 @@ function uploadedImageChanged(uploadedImage){
 </script>
 
 <style>
+/* =========================================================
+   Desktop: the original layout (kept as the base styles)
+   ========================================================= */
 body { background-color: #222222; }
 .center { position: absolute; margin: auto; top: 0; right: 0; bottom: 0; left: 0; width: 555px; height: 500px; border-radius: 3px; }
 p, label { font: 1rem 'Fira Sans', sans-serif; color: white; }
@@ -396,4 +464,78 @@ input, #saveImage { color: white; margin: .4rem; }
 #grab_skin { position: absolute; top: 8px; right: 16px; font-size: 18px; color: white; }
 #username { color: black; }
 .right_row { margin-top: .4rem; text-align: right; }
+
+/* Grouping is a mobile-only idea: on desktop the wrappers vanish and the
+   options stack in the original order. */
+.controls { display: flex; flex-direction: column; align-items: flex-start; }
+.group { display: contents; }
+.group-title, .hint { display: none; }
+.p-file { order: 1; } .p-color { order: 2; } .p-smooth { order: 3; } .p-mirror { order: 4; }
+.p-fix { order: 5; } .p-fliph { order: 6; } .p-flipv { order: 7; } .p-bg { order: 8; } .p-save { order: 9; }
+
+/* Needed on all sizes so dragging/pinching the cape doesn't scroll the page */
+#canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
+
+/* =========================================================
+   Phones only: grouped cards, stacked (tablets keep the desktop layout)
+   ========================================================= */
+@media (max-width: 600px) {
+	*, *::before, *::after { box-sizing: border-box; }
+
+	body {
+		margin: 0 auto; max-width: 560px;
+		padding: max(.75rem, env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(.75rem, env(safe-area-inset-left));
+		display: flex; flex-direction: column; gap: .75rem;
+	}
+
+	/* Cards */
+	.center td, .group, #grab_skin {
+		background: #2b2b2b; border: 1px solid #3a3a3a; border-radius: 12px; padding: .75rem 1rem;
+	}
+	.group-title {
+		display: block; margin: 0 0 .25rem;
+		font: 600 .75rem 'Fira Sans', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #8fa3b3;
+	}
+
+	/* 1. Previews: cape editor, then 3D viewer */
+	.center { position: static; order: 1; width: auto; height: auto; margin: 0; }
+	.center table, .center tbody, .center tr, .center td { display: block; width: 100%; }
+	.center td + td { margin-top: .75rem; }
+	#canvas {
+		display: block; width: 100%; height: auto; aspect-ratio: 352 / 272;
+		image-rendering: pixelated; cursor: grab;
+	}
+	#canvas:active { cursor: grabbing; }
+	.hint { display: block; margin: .5rem 0 0; font-size: .85rem; opacity: .6; text-align: center; }
+	#skin_container canvas { display: block; width: 100% !important; height: auto !important; max-width: 500px; margin: 0 auto; }
+
+	/* 2. Skin lookup */
+	#grab_skin { position: static; order: 2; }
+	.skin-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+	#username { flex: 1 1 160px; min-width: 0; min-height: 44px; margin: 0; padding: 0 .6rem; font-size: 16px; /* 16px stops iOS zooming on focus */ }
+	#skin_result { order: 3; width: 100%; font: .9rem 'Fira Sans', sans-serif; }
+	#skin_result:empty { display: none; }
+
+	/* 0. Choose image sits at the very top; the other option groups follow the previews */
+	.controls { display: contents; }
+	.group { display: block; }
+	.g-file { order: 0; }
+	.g-image { order: 3; }
+	.g-bg { order: 4; }
+	.g-cape { order: 5; }
+	.panel { display: flex; align-items: center; width: auto; min-height: 44px; }
+	.panel + .panel { border-top: 1px solid #383838; }
+	.panel input { margin: 0 .75rem 0 0; }
+	.panel input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
+	.panel input[type="color"] { width: 44px; height: 32px; flex: none; padding: 0; border: 0; background: none; }
+	.panel input[type="file"] { max-width: 100%; font-size: 1rem; }
+	.panel label { flex: 1; padding: .6rem 0; }
+
+	button { font-size: 1rem; min-height: 44px; padding: .4rem 1rem; cursor: pointer; }
+	#saveImage { margin: 0; padding: .5rem 0 0; }
+	#saveImage button {
+		width: 100%; border: 0; border-radius: 8px;
+		background: #1873AC; color: #fff; font-weight: 600;
+	}
+}
 </style>
