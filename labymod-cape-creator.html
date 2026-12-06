@@ -65,6 +65,17 @@ with the help of Claude, ChatGPT & Human effort (@xsyanic ofc)
 			<input type="checkbox" id="fixBottomPart" name="fixBottomPart" checked>
 			<label for="fixBottomPart">Fix bottom part</label>
 		</div>
+		<div class="panel p-back">
+			<label for="backEffect">Cape Back effect</label>
+			<select id="backEffect" name="backEffect">
+				<option value="none" selected>None</option>
+				<option value="blur">Blur</option>
+				<option value="pixelate">Pixelate</option>
+				<option value="black">Black</option>
+				<option value="filler">Filler Color</option>
+				<option value="transparent">Transparent</option>
+			</select>
+		</div>
 		<div id="saveImage" class="panel p-save">
 			<button id="saveButton" disabled title="Upload an image first">Download cape</button>
 			<a id="link"></a>
@@ -118,6 +129,7 @@ var mirrorEdges = true;
 var fixBottomPart = true;
 var flipHorizontal = false;
 var flipVertical = false;
+var backEffect = "none";
 
 // ---- Pointer input (mouse, touch, pen) ----
 // The canvas can be scaled with CSS on mobile, so convert screen coords to canvas coords.
@@ -210,6 +222,10 @@ $('#fixBottomPart').change(function(){
 });
 $('#flipHorizontal').change(function(){
 	flipHorizontal = this.checked;
+	render();
+});
+$('#backEffect').on('input change', function(){
+	backEffect = this.value;
 	render();
 });
 $('#flipVertical').change(function(){
@@ -411,7 +427,98 @@ function render(transparent=true) {
 			context.drawImage(bottomCanvas, destX, 0);
 		}
 
+		applyBackEffect();
+
 		context.globalAlpha = 1;
+	}
+}
+
+// Back of the cape: 10x16 units, starting 1 unit from the left of the "bottom" part
+// (x = 12..22) and 1 unit from the top.
+function applyBackEffect() {
+	if(backEffect === "none") return;
+	var unitX = canvas.width / 22;
+	var unitY = canvas.height / 17;
+	var x = Math.round(12 * unitX);
+	var y = Math.round(1 * unitY);
+	var w = Math.round(10 * unitX);
+	var h = canvas.height - y; // 16 units, down to the bottom edge
+
+	if(backEffect === "transparent") {
+		context.clearRect(x, y, w, h);
+	} else if(backEffect === "black") {
+		context.clearRect(x, y, w, h);
+		context.fillStyle = "#000000";
+		context.fillRect(x, y, w, h);
+	} else if(backEffect === "filler") {
+		context.clearRect(x, y, w, h);
+		context.fillStyle = backgroundColor;
+		context.fillRect(x, y, w, h);
+	} else if(backEffect === "pixelate") {
+		var block = Math.round(unitX); // one cape pixel per block
+		var data = context.getImageData(x, y, w, h);
+		var d = data.data;
+		for(var by = 0; by < h; by += block) {
+			for(var bx = 0; bx < w; bx += block) {
+				var bw = Math.min(block, w - bx), bh = Math.min(block, h - by);
+				var r = 0, g = 0, b = 0, a = 0;
+				for(var yy = by; yy < by + bh; yy++) {
+					for(var xx = bx; xx < bx + bw; xx++) {
+						var i = (yy * w + xx) * 4, al = d[i + 3];
+						r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+					}
+				}
+				var n = bw * bh;
+				var or = a ? r / a : 0, og = a ? g / a : 0, ob = a ? b / a : 0, oa = a / n;
+				for(var yy2 = by; yy2 < by + bh; yy2++) {
+					for(var xx2 = bx; xx2 < bx + bw; xx2++) {
+						var j = (yy2 * w + xx2) * 4;
+						d[j] = or; d[j + 1] = og; d[j + 2] = ob; d[j + 3] = oa;
+					}
+				}
+			}
+		}
+		context.putImageData(data, x, y);
+	} else if(backEffect === "blur") {
+		// Pad the region by stretching its edge pixels so the blur doesn't fade out at the borders
+		var pad = 24;
+		var src = document.createElement('canvas');
+		src.width = w; src.height = h;
+		src.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
+		var tmp = document.createElement('canvas');
+		tmp.width = w + pad * 2; tmp.height = h + pad * 2;
+		var t = tmp.getContext('2d');
+		t.drawImage(src, pad, pad);
+		t.drawImage(src, 0, 0, 1, h, 0, pad, pad, h);
+		t.drawImage(src, w - 1, 0, 1, h, w + pad, pad, pad, h);
+		t.drawImage(src, 0, 0, w, 1, pad, 0, w, pad);
+		t.drawImage(src, 0, h - 1, w, 1, pad, h + pad, w, pad);
+		t.drawImage(src, 0, 0, 1, 1, 0, 0, pad, pad);
+		t.drawImage(src, w - 1, 0, 1, 1, w + pad, 0, pad, pad);
+		t.drawImage(src, 0, h - 1, 1, 1, 0, h + pad, pad, pad);
+		t.drawImage(src, w - 1, h - 1, 1, 1, w + pad, h + pad, pad, pad);
+
+		var out = document.createElement('canvas');
+		out.width = w; out.height = h;
+		var o = out.getContext('2d');
+		if('filter' in o) {
+			o.filter = 'blur(8px)';
+			o.drawImage(tmp, -pad, -pad);
+		} else {
+			// Fallback for browsers without canvas filters: downscale + smooth upscale
+			o.imageSmoothingEnabled = true;
+			o.imageSmoothingQuality = 'high';
+			var small = document.createElement('canvas');
+			small.width = Math.max(1, Math.round(tmp.width / 8));
+			small.height = Math.max(1, Math.round(tmp.height / 8));
+			small.getContext('2d').drawImage(tmp, 0, 0, small.width, small.height);
+			o.drawImage(small, -pad, -pad, tmp.width, tmp.height);
+		}
+		context.save();
+		context.globalAlpha = 1; // alpha is already baked into the copied pixels
+		context.clearRect(x, y, w, h);
+		context.drawImage(out, x, y);
+		context.restore();
 	}
 }
 
@@ -465,6 +572,7 @@ p, label { font: 1rem 'Fira Sans', sans-serif; color: white; }
 input, #saveImage { color: white; margin: .4rem; }
 #grab_skin { position: absolute; top: 8px; right: 16px; font-size: 18px; color: white; }
 #username { color: black; }
+select { margin: .4rem; }
 .right_row { margin-top: .4rem; text-align: right; }
 
 /* Grouping is a mobile-only idea: on desktop the wrappers vanish and the
@@ -473,7 +581,7 @@ input, #saveImage { color: white; margin: .4rem; }
 .group { display: contents; }
 .group-title, .hint { display: none; }
 .p-file { order: 1; } .p-color { order: 2; } .p-smooth { order: 3; } .p-mirror { order: 4; }
-.p-fix { order: 5; } .p-fliph { order: 6; } .p-flipv { order: 7; } .p-bg { order: 8; } .p-save { order: 9; }
+.p-fix { order: 5; } .p-back { order: 5; } .p-fliph { order: 6; } .p-flipv { order: 7; } .p-bg { order: 8; } .p-save { order: 9; }
 
 /* Needed on all sizes so dragging/pinching the cape doesn't scroll the page */
 #canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -530,6 +638,7 @@ input, #saveImage { color: white; margin: .4rem; }
 	.panel input { margin: 0 .75rem 0 0; }
 	.panel input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
 	.panel input[type="color"] { width: 44px; height: 32px; flex: none; padding: 0; border: 0; background: none; }
+	.panel select { margin: 0; min-height: 44px; font-size: 16px; }
 	.panel input[type="file"] { max-width: 100%; font-size: 1rem; }
 	.panel label { flex: 1; padding: .6rem 0; }
 
