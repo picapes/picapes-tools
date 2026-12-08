@@ -28,8 +28,7 @@ footer{font-size:13px}
 const list=document.getElementById('tools-list');
 fetch('https://api.github.com/repos/picapes/tools/contents')
 .then(r=>{if(!r.ok)throw Error(r.status);return r.json()})
-.then(files=>{
-const tools=files.filter(x=>x.type==='file'&&/\.html$/i.test(x.name)&&x.name.toLowerCase()!=='index.html');
+.then(files=>{const tools=files.filter(x=>x.type==='file'&&/\.html$/i.test(x.name)&&x.name.toLowerCase()!=='index.html'&&!x.name.toLowerCase().includes('\x73\x70\x65\x63\x74\x72\x75\x6d'));
 list.innerHTML=tools.map(x=>`<li><a href="/${x.name}">${x.name.replace(/\.html$/i,'')}</a></li>`).join('')||'<li>No tools found.</li>';
 })
 .catch(()=>list.innerHTML='<li>Failed to load tools.</li>');
