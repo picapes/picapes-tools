@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LabyMod → 2:1 Cape Converter</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
+
+<style>
+  :root {
+    color-scheme: light dark;
+    --border: color-mix(in srgb, currentColor 20%, transparent);
+    --muted: color-mix(in srgb, currentColor 60%, transparent);
+    --hover: color-mix(in srgb, currentColor 8%, transparent);
+    --error: #e5534b;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    background: transparent;
+    color: CanvasText;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  [hidden] { display: none !important; }
+
+  .app {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+  }
+
+  /* ---------- Buttons ---------- */
+  button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+  button.primary { background: CanvasText; color: Canvas; border-color: CanvasText; }
+  button.primary:hover:not(:disabled) { background: CanvasText; opacity: .85; }
+
+  button.danger { color: var(--error); border-color: color-mix(in srgb, var(--error) 50%, transparent); }
+  button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 12%, transparent); }
+
+  button.icon { border: none; padding: 4px 6px; color: var(--muted); font-size: 16px; }
+  button.icon:hover:not(:disabled) { color: inherit; }
+
+  /* ---------- Drop area ---------- */
+  .dropzone {
+    flex: 1;
+    min-height: 180px;
+    width: 100%;
+    flex-direction: column;
+    gap: 4px;
+    padding: 20px;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    color: var(--muted);
+  }
+  .dropzone:hover:not(:disabled) { background: var(--hover); color: inherit; }
+  .dropzone .ti { font-size: 28px; margin-bottom: 4px; }
+  .dropzone .sub { font-size: 12px; }
+
+  .app.has-items .dropzone {
+    flex: none;
+    min-height: 0;
+    flex-direction: row;
+    gap: 8px;
+    padding: 10px;
+  }
+  .app.has-items .dropzone .ti { font-size: 18px; margin: 0; }
+  .app.has-items .dropzone .sub { display: none; }
+
+  /* ---------- Toolbar ---------- */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .status { color: var(--muted); }
+
+  /* Split button */
+  .split { position: relative; display: flex; }
+  .split .main { border-radius: 6px 0 0 6px; }
+  .split .caret {
+    border-radius: 0 6px 6px 0;
+    padding: 6px 8px;
+    border-left-color: color-mix(in srgb, Canvas 30%, transparent);
+  }
+  .menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 10;
+    padding: 4px;
+    background: Canvas;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .menu button { width: 100%; justify-content: flex-start; border: none; }
+
+  /* ---------- List ---------- */
+  .list { display: flex; flex-direction: column; gap: 6px; list-style: none; }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .item img { flex-shrink: 0; image-rendering: pixelated; object-fit: contain; }
+  .item .source { width: 44px; height: 34px; }
+  .item .result { width: 48px; height: 24px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  .item .arrow { color: var(--muted); flex-shrink: 0; }
+
+  .item-info { flex: 1; min-width: 0; }
+  .item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item-meta { color: var(--muted); font-size: 12px; }
+  .item.invalid { border-color: color-mix(in srgb, var(--error) 50%, transparent); }
+  .item.invalid .item-meta { color: var(--error); }
+  .item .download { padding: 4px 10px; font-size: 13px; }
+
+  /* ---------- Dialog ---------- */
+  .dialog {
+    width: min(340px, calc(100vw - 32px));
+    margin: auto;
+    padding: 20px;
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .dialog::backdrop { background: rgb(0 0 0 / .4); }
+  .dialog h2 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+  .dialog p { color: var(--muted); margin-bottom: 20px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* ---------- Page-wide drop overlay ---------- */
+  .drop-overlay {
+    position: fixed;
+    inset: 8px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 2px dashed currentColor;
+    border-radius: 10px;
+    background: color-mix(in srgb, Canvas 88%, transparent);
+    font-size: 16px;
+    pointer-events: none;
+  }
+  body.dragging .drop-overlay { display: flex; }
+</style>
+</head>
+
+<body>
+
+<div class="app" id="app">
+
+  <button class="dropzone" id="dropzone" type="button">
+    <i class="ti ti-photo-up"></i>
+    <span>Drop images anywhere, or click to browse</span>
+    <span class="sub">22:17 LabyMod capes, PNG or GIF</span>
+  </button>
+
+  <div class="toolbar" id="toolbar" hidden>
+    <span class="status" id="status"></span>
+
+    <div class="toolbar-actions">
+      <label class="toggle"><input type="checkbox" id="elytraToggle">Add elytra</label>
+      <button id="clearInvalidBtn" type="button" hidden>
+        <i class="ti ti-trash-x"></i>Clear unsupported
+      </button>
+      <button class="danger" id="clearBtn" type="button">
+        <i class="ti ti-trash"></i>Clear all
+      </button>
+
+      <div class="split">
+        <button class="primary main" id="convertBtn" type="button">
+          <i class="ti ti-download"></i>Convert &amp; download all
+        </button>
+        <button class="primary caret" id="menuBtn" type="button"
+                aria-haspopup="true" aria-expanded="false" aria-label="More download options">
+          <i class="ti ti-chevron-down"></i>
+        </button>
+        <div class="menu" id="menu" hidden>
+          <button id="zipBtn" type="button"><i class="ti ti-file-zip"></i>Download all as .zip</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <ul class="list" id="list"></ul>
+</div>
+
+<dialog class="dialog" id="clearDialog">
+  <form method="dialog">
+    <h2>Clear all images?</h2>
+    <p id="clearDialogText"></p>
+    <div class="dialog-actions">
+      <button value="cancel">Cancel</button>
+      <button class="danger" value="confirm">Clear all</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="drop-overlay"><i class="ti ti-photo-up"></i>Drop images to add</div>
+<input type="file" id="fileInput" accept="image/png,image/gif" multiple hidden>
+
+<script>
+/* ------------------------------------------------------------------ *
+ * Config
+ * ------------------------------------------------------------------ */
+// Supported source layouts, as the base size at 1x scale.
+// A texture is valid if its size is a whole multiple of one of these ratios.
+// Source: LabyMod cape region (22:17). Output: classic 2:1 cape texture (64:32).
+const SRC = { w: 22, h: 17 };
+const OUT = { w: 64, h: 32 };
+const ELYTRA_URL = '/misc/elytra.png';
+const LIBS = {
+  gifuct: 'https://cdn.jsdelivr.net/npm/gifuct-js@2.1.2/+esm',
+  gifenc: 'https://cdn.jsdelivr.net/npm/gifenc@1.0.3/+esm',
+};
+
+// Browsers can block rapid-fire downloads, so space them out slightly
+const DOWNLOAD_DELAY_MS = 250;
+
+/* ------------------------------------------------------------------ *
+ * State
+ * ------------------------------------------------------------------ */
+let items = [];   // { id, file, url, isGif, width, height, frames, blob, previewUrl, valid, error }
+let nextId = 0;
+let busy = false;
+let useElytra = false;
+let elytraImg = null;
+
+/* ------------------------------------------------------------------ *
+ * DOM
+ * ------------------------------------------------------------------ */
+const els = {
+  app:             document.getElementById('app'),
+  dropzone:        document.getElementById('dropzone'),
+  toolbar:         document.getElementById('toolbar'),
+  status:          document.getElementById('status'),
+  list:            document.getElementById('list'),
+  fileInput:       document.getElementById('fileInput'),
+  clearInvalidBtn: document.getElementById('clearInvalidBtn'),
+  clearBtn:        document.getElementById('clearBtn'),
+  convertBtn:      document.getElementById('convertBtn'),
+  menuBtn:         document.getElementById('menuBtn'),
+  menu:            document.getElementById('menu'),
+  zipBtn:          document.getElementById('zipBtn'),
+  elytraToggle:    document.getElementById('elytraToggle'),
+  clearDialog:     document.getElementById('clearDialog'),
+  clearDialogText: document.getElementById('clearDialogText'),
+};
+
+/* ------------------------------------------------------------------ *
+ * Small DOM helpers
+ * ------------------------------------------------------------------ */
+function createEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+function createIcon(name, className = '') {
+  return createEl('i', `ti ti-${name} ${className}`.trim());
+}
+
+function createThumb(src, className, title) {
+  const img = createEl('img', className);
+  img.src = src;
+  img.alt = '';
+  img.title = title;
+  return img;
+}
+
+/* ------------------------------------------------------------------ *
+ * Image helpers
+ * ------------------------------------------------------------------ */
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not read image'));
+    img.src = url;
+  });
+}
+
+function isValidSize(w, h) {
+  return w > 0 && w % SRC.w === 0 && h === (w / SRC.w) * SRC.h;
+}
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = false; // keep pixel art crisp
+  return [c, ctx];
+}
+
+// Decode every GIF frame into a fully composited canvas (handles disposal + transparency)
+async function decodeGif(file) {
+  const { parseGIF, decompressFrames } = await import(LIBS.gifuct);
+  const gif = parseGIF(await file.arrayBuffer());
+  const raw = decompressFrames(gif, true);
+  const { width, height } = gif.lsd;
+  const [full, fctx] = makeCanvas(width, height);
+  const [patch, pctx] = makeCanvas(1, 1);
+  const frames = [];
+  let prev = null;
+
+  for (const f of raw) {
+    if (prev?.disposalType === 2) fctx.clearRect(prev.dims.left, prev.dims.top, prev.dims.width, prev.dims.height);
+    if (prev?.disposalType === 3 && prev.restore) fctx.putImageData(prev.restore, 0, 0);
+    f.restore = f.disposalType === 3 ? fctx.getImageData(0, 0, width, height) : null;
+
+    const { left, top, width: pw, height: ph } = f.dims;
+    patch.width = pw; patch.height = ph;
+    pctx.putImageData(new ImageData(f.patch, pw, ph), 0, 0);
+    fctx.drawImage(patch, left, top);
+
+    const [copy, cctx] = makeCanvas(width, height);
+    cctx.drawImage(full, 0, 0);
+    frames.push({ canvas: copy, delay: f.delay || 100 });
+    prev = f;
+  }
+  return { width, height, frames };
+}
+
+async function decodePng(url) {
+  const img = await loadImage(url);
+  const [c, ctx] = makeCanvas(img.width, img.height);
+  ctx.drawImage(img, 0, 0);
+  return { width: img.width, height: img.height, frames: [{ canvas: c, delay: 0 }] };
+}
+
+/* ------------------------------------------------------------------ *
+ * Conversion
+ * ------------------------------------------------------------------ */
+function outSize(item) {
+  const scale = item.width / SRC.w;
+  return { width: OUT.w * scale, height: OUT.h * scale };
+}
+
+function composeFrame(item, src) {
+  const { width, height } = outSize(item);
+  const [c, ctx] = makeCanvas(width, height);
+  if (useElytra && elytraImg) {
+    // Nearest-neighbour upscale of the low-res elytra to fill the whole texture
+    ctx.drawImage(elytraImg, 0, 0, width, height);
+    ctx.clearRect(0, 0, item.width, item.height);
+  }
+  ctx.drawImage(src, 0, 0);
+  return c;
+}
+
+async function encodeGif(canvases, delays) {
+  const { GIFEncoder, quantize, applyPalette } = await import(LIBS.gifenc);
+  const { width, height } = canvases[0];
+  const datas = canvases.map(c => c.getContext('2d').getImageData(0, 0, width, height).data);
+
+  // Pixel art usually has few colours: build one exact palette (index 0 = transparent)
+  const map = new Map();
+  const palette = [[0, 0, 0]];
+  exact: for (const d of datas) {
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) continue;
+      const key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+      if (!map.has(key)) {
+        if (palette.length >= 256) { palette.length = 0; break exact; }
+        map.set(key, palette.length);
+        palette.push([d[i], d[i + 1], d[i + 2]]);
+      }
+    }
+  }
+
+  const gif = GIFEncoder();
+  datas.forEach((d, n) => {
+    const opts = { delay: delays[n], repeat: 0, transparent: true };
+    let index;
+    if (palette.length) {
+      index = new Uint8Array(width * height);
+      for (let p = 0, i = 0; i < d.length; i += 4, p++) {
+        index[p] = d[i + 3] < 128 ? 0 : map.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      }
+      Object.assign(opts, { palette, transparentIndex: 0 });
+    } else {
+      const pal = quantize(d, 256, { format: 'rgba4444', oneBitAlpha: true });
+      index = applyPalette(d, pal, 'rgba4444');
+      Object.assign(opts, { palette: pal, transparentIndex: Math.max(0, pal.findIndex(c => c[3] === 0)) });
+    }
+    gif.writeFrame(index, width, height, opts);
+  });
+  gif.finish();
+  return new Blob([gif.bytes()], { type: 'image/gif' });
+}
+
+async function convertItem(item) {
+  const outs = item.frames.map(f => composeFrame(item, f.canvas));
+  if (item.isGif) return encodeGif(outs, item.frames.map(f => f.delay));
+  return new Promise(resolve => outs[0].toBlob(resolve, 'image/png'));
+}
+
+function outputName(item) {
+  return `${item.file.name.replace(/\.[^.]+$/, '')}.${item.isGif ? 'gif' : 'png'}`;
+}
+
+function uniqueName(filename, usedNames) {
+  const ext = filename.match(/\.[^.]+$/)?.[0] ?? '';
+  const base = filename.slice(0, filename.length - ext.length);
+  let candidate = filename;
+  let counter = 1;
+  while (usedNames.has(candidate)) {
+    candidate = `${base} (${counter++})${ext}`;
+  }
+  usedNames.add(candidate);
+  return candidate;
+}
+
+/* ------------------------------------------------------------------ *
+ * Download
+ * ------------------------------------------------------------------ */
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadItem(item) {
+  saveBlob(item.blob, outputName(item));
+}
+
+async function convertAll() {
+  const valid = items.filter(item => item.valid);
+  if (!valid.length) return;
+
+  setBusy(true);
+  try {
+    for (const item of valid) {
+      downloadItem(item);
+      await wait(DOWNLOAD_DELAY_MS);
+    }
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function downloadZip() {
+  const valid = items.filter(item => item.valid);
+  if (!valid.length) return;
+
+  setBusy(true);
+  try {
+    const zip = new JSZip();
+    const usedNames = new Set();
+
+    for (const item of valid) {
+      zip.file(uniqueName(outputName(item), usedNames), item.blob);
+    }
+
+    saveBlob(await zip.generateAsync({ type: 'blob' }), 'capes-2x1.zip');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setBusy(value) {
+  busy = value;
+  render();
+}
+
+/* ------------------------------------------------------------------ *
+ * Item management
+ * ------------------------------------------------------------------ */
+async function createItem(file) {
+  const item = {
+    id: nextId++,
+    file,
+    url: URL.createObjectURL(file),
+    isGif: file.type === 'image/gif',
+    width: 0,
+    height: 0,
+    frames: null,
+    blob: null,
+    previewUrl: null,
+    valid: false,
+    error: null,
+  };
+
+  try {
+    Object.assign(item, item.isGif ? await decodeGif(file) : await decodePng(item.url));
+    item.valid = isValidSize(item.width, item.height);
+
+    if (item.valid) {
+      await refreshItem(item);
+    } else {
+      item.error = 'Unsupported ratio, skipped';
+    }
+  } catch (err) {
+    item.error = err.message;
+  }
+
+  return item;
+}
+
+async function refreshItem(item) {
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  item.blob = await convertItem(item);
+  item.previewUrl = URL.createObjectURL(item.blob);
+}
+
+async function setElytra(on) {
+  if (on && !elytraImg) {
+    try {
+      elytraImg = await loadImage(ELYTRA_URL);
+    } catch {
+      els.elytraToggle.checked = false;
+      els.status.textContent = `Could not load ${ELYTRA_URL}`;
+      return;
+    }
+  }
+  useElytra = on;
+  setBusy(true);
+  try {
+    for (const item of items.filter(i => i.valid)) await refreshItem(item);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function addFiles(fileList) {
+  const images = [...fileList].filter(file => /^image\/(png|gif)$/.test(file.type));
+  if (!images.length) return;
+
+  const created = await Promise.all(images.map(createItem));
+  items.push(...created);
+  render();
+}
+
+function releaseItem(item) {
+  URL.revokeObjectURL(item.url);
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+}
+
+function removeItem(id) {
+  const item = items.find(i => i.id === id);
+  if (item) releaseItem(item);
+  items = items.filter(i => i.id !== id);
+  render();
+}
+
+function clearUnsupported() {
+  items.filter(item => !item.valid).forEach(releaseItem);
+  items = items.filter(item => item.valid);
+  render();
+}
+
+function clearAll() {
+  items.forEach(releaseItem);
+  items = [];
+  render();
+}
+
+/* ------------------------------------------------------------------ *
+ * Rendering
+ * ------------------------------------------------------------------ */
+function describeItem(item) {
+  if (!item.width) return item.error ?? '';
+
+  const from = `${item.width}×${item.height}`;
+  if (!item.valid) return `${from} · ${item.error}`;
+
+  const { width, height } = outSize(item);
+  const frames = item.isGif ? ` · ${item.frames.length} frame${item.frames.length === 1 ? '' : 's'}` : '';
+  return `${from} → ${width}×${height}${frames}`;
+}
+
+function renderItem(item) {
+  const li = createEl('li', item.valid ? 'item' : 'item invalid');
+
+  li.append(createThumb(item.url, 'source', 'Original'));
+
+  if (item.valid) {
+    li.append(
+      createIcon('arrow-right', 'arrow'),
+      createThumb(item.previewUrl, 'result', 'Converted')
+    );
+  }
+
+  const name = createEl('div', 'item-name', item.file.name);
+  name.title = item.file.name;
+  const info = createEl('div', 'item-info');
+  info.append(name, createEl('div', 'item-meta', describeItem(item)));
+  li.append(info);
+
+  if (item.valid) {
+    const download = createEl('button', 'download');
+    download.type = 'button';
+    download.disabled = busy;
+    download.append(createIcon('download'), 'Download');
+    download.addEventListener('click', () => downloadItem(item));
+    li.append(download);
+  }
+
+  const remove = createEl('button', 'icon');
+  remove.type = 'button';
+  remove.title = 'Remove';
+  remove.disabled = busy;
+  remove.setAttribute('aria-label', `Remove ${item.file.name}`);
+  remove.append(createIcon('x'));
+  remove.addEventListener('click', () => removeItem(item.id));
+  li.append(remove);
+
+  return li;
+}
+
+function renderStatus(validCount, invalidCount) {
+  els.status.textContent = invalidCount
+    ? `${validCount} ready · ${invalidCount} unsupported`
+    : `${validCount} ready`;
+}
+
+function render() {
+  const validCount = items.filter(i => i.valid).length;
+  const invalidCount = items.length - validCount;
+  const canConvert = !busy && validCount > 0;
+
+  els.app.classList.toggle('has-items', items.length > 0);
+  els.toolbar.hidden = items.length === 0;
+  els.list.replaceChildren(...items.map(renderItem));
+
+  els.clearBtn.disabled = busy;
+  els.elytraToggle.disabled = busy;
+  els.clearInvalidBtn.hidden = invalidCount === 0;
+  els.clearInvalidBtn.disabled = busy;
+  els.convertBtn.disabled = !canConvert;
+  els.menuBtn.disabled = !canConvert;
+  if (!canConvert) closeMenu();
+
+  renderStatus(validCount, invalidCount);
+}
+
+/* ------------------------------------------------------------------ *
+ * Dropdown menu
+ * ------------------------------------------------------------------ */
+function closeMenu() {
+  els.menu.hidden = true;
+  els.menuBtn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleMenu() {
+  const opening = els.menu.hidden;
+  els.menu.hidden = !opening;
+  els.menuBtn.setAttribute('aria-expanded', String(opening));
+}
+
+/* ------------------------------------------------------------------ *
+ * Clear-all dialog
+ * ------------------------------------------------------------------ */
+function openClearDialog() {
+  const count = items.length;
+  els.clearDialogText.textContent =
+    `This removes ${count} image${count === 1 ? '' : 's'} from the list. Your original files are not affected.`;
+  els.clearDialog.showModal();
+}
+
+/* ------------------------------------------------------------------ *
+ * Events
+ * ------------------------------------------------------------------ */
+function setupBrowse() {
+  els.dropzone.addEventListener('click', () => els.fileInput.click());
+
+  els.fileInput.addEventListener('change', () => {
+    addFiles(els.fileInput.files);
+    els.fileInput.value = ''; // allow re-adding the same file
+  });
+}
+
+function setupPageDrop() {
+  let depth = 0; // dragenter/leave fire for every child element
+
+  const hasFiles = e => e.dataTransfer?.types.includes('Files');
+
+  window.addEventListener('dragenter', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    document.body.classList.add('dragging');
+  });
+
+  window.addEventListener('dragover', e => {
+    if (hasFiles(e)) e.preventDefault();
+  });
+
+  window.addEventListener('dragleave', e => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) document.body.classList.remove('dragging');
+  });
+
+  window.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    document.body.classList.remove('dragging');
+    addFiles(e.dataTransfer.files);
+  });
+}
+
+function setupMenu() {
+  els.menuBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    toggleMenu();
+  });
+
+  els.zipBtn.addEventListener('click', () => {
+    closeMenu();
+    downloadZip();
+  });
+
+  document.addEventListener('click', closeMenu);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeMenu();
+  });
+}
+
+function setupClear() {
+  els.clearBtn.addEventListener('click', openClearDialog);
+  els.clearInvalidBtn.addEventListener('click', clearUnsupported);
+
+  els.clearDialog.addEventListener('close', () => {
+    if (els.clearDialog.returnValue === 'confirm') clearAll();
+    els.clearDialog.returnValue = '';
+  });
+}
+
+function init() {
+  setupBrowse();
+  setupPageDrop();
+  setupMenu();
+  setupClear();
+  els.convertBtn.addEventListener('click', convertAll);
+  els.elytraToggle.addEventListener('change', () => setElytra(els.elytraToggle.checked));
+  render();
+}
+
+init();
+</script>
+
+</body>
+</html>
