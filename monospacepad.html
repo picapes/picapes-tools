@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Monospacepad</title>
+<meta name="claude:search" content="Monospacepad is a notepad with tabs, autosave, dark and light modes, and a choice of monospace fonts. Write plain text, change size and color, find and replace, open and save text files.">
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400;1,700&family=Fira+Code:wght@400;700&family=IBM+Plex+Mono:ital,wght@0,400;0,700;1,400;1,700&family=Inconsolata:wght@400;700&family=JetBrains+Mono:ital,wght@0,400;0,700;1,400;1,700&family=Source+Code+Pro:ital,wght@0,400;0,700;1,400;1,700&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#171a21;--bar:#222732;--ink:#e4e6eb;--dim:#929aab;--line:#343b49;--accent:#8fb8ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+:root[data-theme="light"]{--bg:#fff;--bar:#e9ecf2;--ink:#1d2129;--dim:#586174;--line:#cdd3de;--accent:#1d5fd1;color-scheme:light}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px "Space Mono",ui-monospace,monospace}
+.row{display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--bar);flex-wrap:wrap}
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;height:30px;padding:0 8px}
+button,select{cursor:pointer}
+button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+textarea:focus-visible{outline:none}
+input[type=color]{width:36px;padding:2px}
+input[type=number]{width:62px}
+h1{font-size:14px;margin:0 8px 0 0}
+#tabs{display:flex;overflow-x:auto;background:var(--bar);padding:0 10px;border-bottom:1px solid var(--line);flex:none}
+.tab{display:flex;flex:none;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0}
+.tab.on{background:var(--bg);border-color:var(--line)}
+.tab button,#add{border:0;background:none}
+.tab:not(.on){color:var(--dim)}.tab:not(.on) button{color:var(--dim)}
+.tab input{width:130px;align-self:center;height:24px}
+textarea{flex:1;min-height:0;width:100%;resize:none;border:0;padding:20px;background:var(--bg);caret-color:var(--accent);tab-size:4;line-height:1.6}
+#status{color:var(--dim);justify-content:space-between;font-size:12px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="row">
+  <h1>Monospacepad</h1>
+  <select id="font" aria-label="Font"></select>
+  <input id="size" type="number" min="10" max="72" aria-label="Font size" title="Font size">
+  <input id="color" type="color" aria-label="Text color" title="Text color">
+  <button id="reset" title="Use theme text color">Auto color</button>
+  <button id="bold" title="Bold (whole note)"><b>B</b></button>
+  <button id="italic" title="Italic (whole note)"><i>I</i></button>
+  <button id="wrap">Wrap</button>
+  <button id="findBtn">Find</button>
+  <button id="open">Open</button>
+  <button id="save">Save .txt</button>
+  <button id="theme"></button>
+  <input id="file" type="file" accept=".txt,.md,text/*" hidden>
+</div>
+<div class="row" id="findBar" hidden>
+  <input id="q" placeholder="Find" aria-label="Find">
+  <input id="r" placeholder="Replace with" aria-label="Replace with">
+  <button id="next">Find next</button>
+  <button id="all">Replace all</button>
+</div>
+<nav id="tabs"></nav>
+<textarea id="pad" placeholder="Start typing…" aria-label="Note text" spellcheck="false"></textarea>
+<div class="row" id="status"><span id="count"></span><span id="saved" role="status"></span></div>
+<script>
+const $=id=>document.getElementById(id), pad=$('pad'), KEY='monospacepad';
+const fonts=['Space Mono','JetBrains Mono','Fira Code','IBM Plex Mono','Source Code Pro','Inconsolata','Courier Prime','System mono'];
+const blank=n=>({id:Date.now()+Math.random(),name:'Note '+n,text:'',font:'Space Mono',size:16,color:'',bold:false,italic:false,wrap:true});
+let state={tabs:[blank(1)],active:0,theme:'dark'}, canSave=true, timer, arm=null;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.tabs.length)state=s}catch(e){canSave=false}
+const cur=()=>state.tabs[state.active];
+fonts.forEach(f=>$('font').add(new Option(f,f)));
+
+function store(){
+  clearTimeout(timer);
+  try{if(!canSave)throw 0;localStorage.setItem(KEY,JSON.stringify(state));$('saved').textContent='Saved in this browser'}
+  catch(e){$('saved').textContent='Autosave unavailable. Save a .txt copy.'}
+}
+function queue(){$('saved').textContent='Saving…';clearTimeout(timer);timer=setTimeout(store,300)}
+function count(){const t=pad.value;$('count').textContent=`${(t.match(/\S+/g)||[]).length} words, ${t.length} characters, ${t.split('\n').length} lines`}
+function style(){
+  const t=cur();
+  document.documentElement.dataset.theme=state.theme;
+  $('theme').textContent=state.theme==='dark'?'Light mode':'Dark mode';
+  pad.style.fontFamily=t.font==='System mono'?'ui-monospace,Menlo,Consolas,monospace':`"${t.font}",monospace`;
+  pad.style.fontSize=t.size+'px';
+  pad.style.color=t.color||'var(--ink)';
+  pad.style.fontWeight=t.bold?700:400;
+  pad.style.fontStyle=t.italic?'italic':'normal';
+  pad.wrap=t.wrap?'soft':'off';
+  ['bold','italic','wrap'].forEach(k=>$(k).setAttribute('aria-pressed',t[k]));
+  $('font').value=t.font;$('size').value=t.size;
+  $('color').value=t.color||(state.theme==='dark'?'#e4e6eb':'#1d2129');
+}
+function tabs(){
+  $('tabs').textContent='';
+  state.tabs.forEach((t,i)=>{
+    const el=document.createElement('div'),name=document.createElement('button'),x=document.createElement('button');
+    el.className='tab'+(i===state.active?' on':'');
+    name.textContent=t.name;name.title='Double-click to rename';
+    name.onclick=()=>{if(i!==state.active)show(i)};
+    name.ondblclick=()=>rename(i);
+    x.textContent=arm===t.id?'Delete?':'×';x.setAttribute('aria-label','Close '+t.name);
+    x.onclick=()=>close(i);
+    el.append(name,x);$('tabs').append(el);
+  });
+  const add=document.createElement('button');
+  add.id='add';add.textContent='+';add.title='New tab';
+  add.onclick=()=>{state.tabs.push(blank(state.tabs.length+1));show(state.tabs.length-1)};
+  $('tabs').append(add);
+}
+function show(i){state.active=i;arm=null;pad.value=cur().text;tabs();style();count();queue()}
+function rename(i){
+  show(i);
+  const input=document.createElement('input');input.value=cur().name;input.setAttribute('aria-label','Tab name');
+  $('tabs').children[i].replaceChildren(input);input.select();
+  input.onblur=()=>{state.tabs[i].name=input.value.trim()||state.tabs[i].name;tabs();queue()};
+  input.onkeydown=e=>{if(e.key==='Enter')input.blur()};
+}
+function close(i){
+  const t=state.tabs[i];
+  if(t.text&&arm!==t.id){arm=t.id;tabs();return}
+  const keep=cur();
+  state.tabs.splice(i,1);
+  if(!state.tabs.length)state.tabs.push(blank(1));
+  const at=state.tabs.indexOf(keep);
+  show(at>-1?at:Math.min(i,state.tabs.length-1));
+}
+function set(k,v){cur()[k]=v;style();queue()}
+
+pad.oninput=()=>{cur().text=pad.value;count();queue()};
+pad.onkeydown=e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();document.execCommand('insertText',false,'\t')}};
+$('font').onchange=e=>set('font',e.target.value);
+$('size').onchange=e=>set('size',Math.min(72,Math.max(10,+e.target.value||16)));
+$('color').oninput=e=>set('color',e.target.value);
+$('reset').onclick=()=>set('color','');
+['bold','italic','wrap'].forEach(k=>$(k).onclick=()=>set(k,!cur()[k]));
+$('theme').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';style();queue()};
+$('findBtn').onclick=()=>{$('findBar').hidden=!$('findBar').hidden;if(!$('findBar').hidden)$('q').focus()};
+function find(){
+  const q=$('q').value.toLowerCase();if(!q)return;
+  const t=pad.value.toLowerCase();let i=t.indexOf(q,pad.selectionEnd);if(i<0)i=t.indexOf(q);
+  if(i<0){$('saved').textContent='No matches';return}
+  pad.focus();pad.setSelectionRange(i,i+q.length);
+}
+$('next').onclick=find;
+$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find()}};
+$('all').onclick=()=>{
+  const q=$('q').value;if(!q)return;
+  const re=new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi');
+  const out=pad.value.replace(re,()=>$('r').value);
+  if(out===pad.value)return;
+  pad.focus();pad.select();
+  document.execCommand(out?'insertText':'delete',false,out);
+  if(pad.value!==out)pad.value=out;
+  pad.oninput();
+};
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const t=blank(1);t.name=f.name;t.text=await f.text();
+  state.tabs.push(t);show(state.tabs.length-1);e.target.value='';
+};
+const dl=window.claude?.use?window.claude.use('downloads'):null;
+$('save').onclick=async()=>{
+  const filename=cur().name.replace(/\.txt$/i,'').replace(/[\\/:*?"<>|]/g,'-')+'.txt', data=cur().text;
+  try{
+    if(window.claude){
+      const d=await dl;
+      if(!d){$('saved').textContent='Saving files isn’t available in this view';return}
+      await d.save({filename,data});
+    }else{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([data],{type:'text/plain'}));a.download=filename;a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    }
+  }catch(e){$('saved').textContent='File not saved'}
+};
+addEventListener('pagehide',store);
+show(state.active);
+</script>
+</body>
+</html>
